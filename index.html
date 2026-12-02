@@ -45,12 +45,14 @@ th{background:#edf2f7;font-size:16px;color:#555}
 .chip:nth-child(3n+1){margin-left:0}
 .chip.on{background:#2b6cb0;color:#fff;font-weight:bold}
 .box{float:left;width:32%;text-align:center;background:#fff;border-radius:10px;padding:12px 0;margin-top:10px}
+#bakTip{display:none;background:#fefcbf;color:#744210;padding:12px 16px;font-size:18px;border-bottom:1px solid #ecc94b}
 #ver{position:fixed;right:6px;bottom:4px;font-size:11px;color:#999;opacity:.6;pointer-events:none}
 </style>
 </head>
 <body>
-<div id="ver">v7</div>
+<div id="ver">v8</div>
 <div id="top">金庫：<b id="vault">0</b> 元<span class="r" id="cnt"></span></div>
+<div id="bakTip"></div>
 <div id="tabs"><div data-p="pIn" class="on">收押金</div><div data-p="pOut">退押金</div><div data-p="pSum">統計</div><div data-p="pLog">紀錄/設定</div></div>
 
 <div class="page on" id="pIn">
@@ -129,6 +131,7 @@ if (!db.adj) db.adj = [];
 if (!db.amt) db.amt = 200;
 if (!db.staff) db.staff = ['蔡云浩', '陳冠華', '張申朋', '黃靖淳', '許晨琪', '楊忠倪'];
 if (db.cur === undefined) db.cur = '';
+if (!db.since) db.since = new Date().getTime();
 }
 fix();
 
@@ -149,7 +152,7 @@ function render() {
   $('cnt').innerHTML = '未退押金 ' + open + ' 筆';
   $('amtShow').innerHTML = db.amt; $('defAmt').value = db.amt;
   $('staffList').value = db.staff.join('、');
-  renderStaff();
+  renderStaff(); renderBakTip();
   renderList(); renderDone(); renderSum();
 }
 function renderStaff() {
@@ -167,6 +170,13 @@ function pickStaff(e) {
 }
 function nameHtml(it) { return '<span class="nm">' + esc(it.name) + '</span>' + (it.chart ? '<span class="tag">病歷 ' + esc(it.chart) + '</span>' : ''); }
 function by(n) { return n ? '（' + esc(n) + '）' : ''; }
+var DAY = 86400000;
+function renderBakTip() {
+  var el = $('bakTip'), last = db.lastBak || db.since, d = Math.floor((new Date().getTime() - last) / DAY);
+  if (!db.items.length || d < 7) { el.style.display = 'none'; return; }
+  el.innerHTML = '⚠ ' + (db.lastBak ? '已經 ' + d + ' 天沒備份了' : '還沒有備份過') + '，點這裡去備份';
+  el.style.display = 'block';
+}
 function money(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function renderSum() {
   var day = {}, mon = {}, open = 0, openN = 0, adjSum = 0, i, it, k, d, m;
@@ -342,7 +352,13 @@ $('btnAdj').onclick = function () {
   if (!confirm('金庫 ' + (v > 0 ? '+' : '') + v + ' ？')) return;
   db.vault += v; db.adj.push({ t: now(), v: v }); save(); $('adj').value = ''; render();
 };
+$('bakTip').onclick = function () {
+  for (var k = 0; k < tabs.length; k++) { tabs[k].className = ''; $(tabs[k].getAttribute('data-p')).className = 'page'; }
+  tabs[3].className = 'on'; $('pLog').className = 'page on';
+  render(); window.scrollTo(0, $('btnExp').getBoundingClientRect().top + window.pageYOffset - 120);
+};
 $('btnExp').onclick = function () {
+  db.lastBak = new Date().getTime(); save(); renderBakTip();
   $('bak').value = JSON.stringify(db);
   $('usage').innerHTML = '目前資料約 ' + Math.round($('bak').value.length / 1024) + ' KB（上限約 2500 KB）';
 };
