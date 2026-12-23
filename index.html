@@ -12,7 +12,7 @@ body{margin:0;font-family:-apple-system,"PingFang TC","Heiti TC",sans-serif;back
 #top b{font-size:30px}
 #top span.r{float:right;font-size:16px;margin-top:10px}
 #tabs{overflow:hidden;background:#fff;border-bottom:1px solid #ccc}
-#tabs div{float:left;width:25%;text-align:center;padding:16px 0;font-size:20px;color:#555}
+#tabs div{float:left;width:20%;text-align:center;padding:16px 0;font-size:20px;color:#555}
 #tabs div.on{color:#2b6cb0;font-weight:bold;border-bottom:4px solid #2b6cb0}
 .page{display:none;padding:16px}
 .page.on{display:block}
@@ -31,7 +31,7 @@ input{width:100%;font-size:24px;padding:12px;border:1px solid #bbb;border-radius
 .tag.ok{background:#c6f6d5}
 #mask{display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:9}
 #sheet{position:absolute;left:3%;right:3%;top:5%;background:#fff;border-radius:12px;padding:16px}
-#pad{display:block;width:100%;height:260px;border:2px dashed #999;border-radius:8px;background:#fff;touch-action:none}
+#pad,#rxPad{display:block;width:100%;height:260px;border:2px dashed #999;border-radius:8px;background:#fff;touch-action:none}
 .half{width:48%;display:inline-block}
 .small{font-size:15px;color:#777}
 textarea{width:100%;height:160px;font-size:12px}
@@ -45,15 +45,23 @@ th{background:#edf2f7;font-size:16px;color:#555}
 .chip:nth-child(3n+1){margin-left:0}
 .chip.on{background:#2b6cb0;color:#fff;font-weight:bold}
 .box{float:left;width:32%;text-align:center;background:#fff;border-radius:10px;padding:12px 0;margin-top:10px}
+#rxTitle{text-align:center;font-size:26px;font-weight:bold;margin-top:4px}
+#rxText{text-align:center;font-size:28px;font-weight:bold;color:#c53030;margin:16px 0 8px}
+#rxMsg{text-align:center;color:#2f855a;font-size:22px;min-height:30px;margin-top:12px}
+#rxBox{display:none}
+#rxMon{width:100%;font-size:22px;height:52px;margin-top:12px}
+.row svg{display:block;height:80px;max-width:75%}
+.row.void svg{opacity:.35}
+.row.void .nm{text-decoration:line-through;color:#999}
 #bakTip{display:none;background:#fefcbf;color:#744210;padding:12px 16px;font-size:18px;border-bottom:1px solid #ecc94b}
 #ver{position:fixed;right:6px;bottom:4px;font-size:11px;color:#999;opacity:.6;pointer-events:none}
 </style>
 </head>
 <body>
-<div id="ver">v8</div>
+<div id="ver">v9</div>
 <div id="top">金庫：<b id="vault">0</b> 元<span class="r" id="cnt"></span></div>
 <div id="bakTip"></div>
-<div id="tabs"><div data-p="pIn" class="on">收押金</div><div data-p="pOut">退押金</div><div data-p="pSum">統計</div><div data-p="pLog">紀錄/設定</div></div>
+<div id="tabs"><div data-p="pIn" class="on">收押金</div><div data-p="pOut">退押金</div><div data-p="pRx">處方帶走</div><div data-p="pSum">統計</div><div data-p="pLog">紀錄/設定</div></div>
 
 <div class="page on" id="pIn">
   <label>收款經手人：<b id="curIn"></b></label><div class="chips" id="staffIn"></div>
@@ -65,6 +73,22 @@ th{background:#edf2f7;font-size:16px;color:#555}
 <div class="page" id="pOut">
   <input id="q" placeholder="輸入姓名、病歷號或單號搜尋" autocomplete="off">
   <div id="list"></div>
+</div>
+
+<div class="page" id="pRx">
+  <div id="rxTitle">慢性處方箋患者帶走簽收單</div>
+  <div id="rxText">本人已取回慢性處方箋正本。</div>
+  <div class="small" style="margin-bottom:6px"><span id="rxDate"></span>　請在框內簽<b>全名</b></div>
+  <canvas id="rxPad"></canvas>
+  <div class="btn x half" id="rxClr">重簽</div>
+  <div class="btn g half" id="rxOk" style="float:right">確認</div>
+  <div id="rxMsg"></div>
+  <div class="btn x" id="rxShow">查看紀錄</div>
+  <div id="rxBox">
+    <select id="rxMon"></select>
+    <div id="rxList"></div>
+    <div class="btn red" id="rxPurge"></div>
+  </div>
 </div>
 
 <div class="page" id="pSum">
@@ -128,8 +152,9 @@ catch (e) { canStore = false; }
 if (!db) db = { vault: 0, seq: 0, items: [], adj: [] };
 function fix() {
 if (!db.adj) db.adj = [];
+if (!db.rx) db.rx = [];
 if (!db.amt) db.amt = 200;
-if (!db.staff) db.staff = ['蔡云浩', '陳冠華', '張申朋', '黃靖淳', '許晨琪', '楊忠倪'];
+if (!db.staff) db.staff = [];
 if (db.cur === undefined) db.cur = '';
 if (!db.since) db.since = new Date().getTime();
 }
@@ -173,7 +198,7 @@ function by(n) { return n ? '（' + esc(n) + '）' : ''; }
 var DAY = 86400000;
 function renderBakTip() {
   var el = $('bakTip'), last = db.lastBak || db.since, d = Math.floor((new Date().getTime() - last) / DAY);
-  if (!db.items.length || d < 7) { el.style.display = 'none'; return; }
+  if ((!db.items.length && !db.rx.length) || d < 7) { el.style.display = 'none'; return; }
   el.innerHTML = '⚠ ' + (db.lastBak ? '已經 ' + d + ' 天沒備份了' : '還沒有備份過') + '，點這裡去備份';
   el.style.display = 'block';
 }
@@ -260,6 +285,7 @@ var tabs = $('tabs').getElementsByTagName('div');
 for (var t = 0; t < tabs.length; t++) tabs[t].onclick = function () {
   for (var k = 0; k < tabs.length; k++) { tabs[k].className = ''; $(tabs[k].getAttribute('data-p')).className = 'page'; }
   this.className = 'on'; $(this.getAttribute('data-p')).className = 'page on';
+  if (this.getAttribute('data-p') === 'pRx') rxOpen();
   render();
 };
 
@@ -335,6 +361,96 @@ $('btnOk').onclick = function () {
   $('mask').style.display = 'none'; $('q').value = ''; cur = null; render();
 };
 
+// 處方帶走：db.rx = [{ t: 時間, s: 筆畫, h: 高度, v: 作廢時間 }]，座標以寬度 400 為準
+var rxCv = $('rxPad'), rxCtx, rxS = [], rxDown = false, rxInk = 0, RXW = 400;
+function roc(d) { return (parseInt(d.substr(0, 4), 10) - 1911) + '.' + parseInt(d.substr(5, 2), 10) + (d.length > 7 ? '.' + parseInt(d.substr(8, 2), 10) + d.substr(10) : ''); }
+function rxLine(a, b) {
+  var k = rxCv.width / RXW;
+  rxCtx.beginPath(); rxCtx.moveTo(a[0] * k, a[1] * k); rxCtx.lineTo(b[0] * k + (a === b ? 0.1 : 0), b[1] * k); rxCtx.stroke();
+}
+function rxFit() {
+  if (!rxCv.offsetWidth) return;
+  rxCv.width = rxCv.offsetWidth; rxCv.height = rxCv.offsetHeight;
+  rxCtx = rxCv.getContext('2d'); rxCtx.lineWidth = 4; rxCtx.lineCap = 'round'; rxCtx.lineJoin = 'round';
+  for (var i = 0; i < rxS.length; i++) for (var j = 0; j < rxS[i].length; j++) rxLine(rxS[i][j ? j - 1 : 0], rxS[i][j]);
+}
+function rxClear() { rxS = []; rxInk = 0; rxDown = false; rxFit(); }
+function rxHide() { $('rxBox').style.display = 'none'; $('rxShow').innerHTML = '查看紀錄'; }
+function rxOpen() { rxHide(); $('rxMsg').innerHTML = ''; $('rxDate').innerHTML = '日期：' + roc(today()); rxClear(); }
+function rxPos(e) {
+  var b = rxCv.getBoundingClientRect(), p = e.touches ? e.touches[0] : e, k = RXW / b.width;
+  return [Math.round((p.clientX - b.left) * k), Math.round((p.clientY - b.top) * k)];
+}
+function rxStart(e) { e.preventDefault(); $('rxMsg').innerHTML = ''; var p = rxPos(e); rxDown = true; rxS.push([p]); rxLine(p, p); }
+function rxMove(e) {
+  if (!rxDown) return; e.preventDefault();
+  var s = rxS[rxS.length - 1], a = s[s.length - 1], p = rxPos(e), d = Math.abs(p[0] - a[0]) + Math.abs(p[1] - a[1]);
+  if (d < 3) return;
+  rxLine(a, p); s.push(p); rxInk += d;
+}
+function rxEnd() { rxDown = false; }
+rxCv.addEventListener('touchstart', rxStart); rxCv.addEventListener('touchmove', rxMove);
+rxCv.addEventListener('touchend', rxEnd); rxCv.addEventListener('touchcancel', rxEnd);
+rxCv.addEventListener('mousedown', rxStart); rxCv.addEventListener('mousemove', rxMove); window.addEventListener('mouseup', rxEnd);
+window.addEventListener('resize', rxFit);
+$('rxClr').onclick = rxClear;
+$('rxOk').onclick = function () {
+  if (rxInk < 80) { alert('請病人在框內簽全名'); return; }
+  var a = [], i;
+  for (i = 0; i < rxS.length; i++) a.push(rxS[i].join(' '));
+  db.rx.push({ t: now(), s: a.join(';'), h: Math.round(RXW * rxCv.height / rxCv.width) });
+  if (!save()) { db.rx.pop(); return; }
+  rxClear(); rxHide(); renderBakTip();
+  $('rxMsg').innerHTML = '✔ 已完成簽收';
+};
+function rxSvg(it) {
+  var a = String(it.s).split(';'), h = '', i;
+  for (i = 0; i < a.length; i++) h += '<polyline points="' + esc(a[i].indexOf(' ') < 0 ? a[i] + ' ' + a[i] : a[i]) + '"/>';
+  return '<svg viewBox="0 0 ' + RXW + ' ' + (parseInt(it.h, 10) || 150) + '" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' + h + '</svg>';
+}
+function rxCut() { var d = new Date(); return (d.getFullYear() - 1) + today().substr(4); }
+function rxOldN() { var c = rxCut(), n = 0, i; for (i = 0; i < db.rx.length; i++) if (db.rx[i].t.substr(0, 10) < c) n++; return n; }
+function rxRender() {
+  var ms = [today().substr(0, 7)], sel = $('rxMon').value, h = '', i, it, m, n = 0;
+  for (i = 0; i < db.rx.length; i++) { m = db.rx[i].t.substr(0, 7); if (ms.indexOf(m) < 0) ms.push(m); }
+  ms.sort().reverse();
+  if (ms.indexOf(sel) < 0) sel = today().substr(0, 7);
+  for (i = 0; i < ms.length; i++) h += '<option value="' + esc(ms[i]) + '">' + esc(roc(ms[i]).replace('.', ' 年 ')) + ' 月</option>';
+  $('rxMon').innerHTML = h; $('rxMon').value = sel; h = '';
+  for (i = db.rx.length - 1; i >= 0; i--) {
+    it = db.rx[i];
+    if (it.t.substr(0, 7) !== sel) continue;
+    if (!it.v) n++;
+    h += '<div class="row' + (it.v ? ' void' : '') + '">' + (it.v ? '' : '<span class="act del" data-void="' + i + '">作廢</span>') +
+      '<span class="nm">' + esc(roc(it.t)) + '</span>' + (it.v ? '<span class="tag">已作廢 ' + esc(roc(it.v)) + '</span>' : '') + rxSvg(it) + '</div>';
+  }
+  $('rxList').innerHTML = '<div class="small" style="margin-top:8px">共 ' + n + ' 筆</div>' + (h || '<div class="row small">這個月沒有紀錄</div>');
+  var old = rxOldN();
+  $('rxPurge').style.display = old ? 'block' : 'none';
+  $('rxPurge').innerHTML = '清除超過 1 年的紀錄（' + old + ' 筆）';
+}
+$('rxShow').onclick = function () {
+  if ($('rxBox').style.display === 'block') { rxHide(); return; }
+  $('rxMon').value = today().substr(0, 7);
+  rxRender(); $('rxBox').style.display = 'block'; this.innerHTML = '收起紀錄';
+};
+$('rxMon').onchange = rxRender;
+$('rxList').onclick = function (e) {
+  var i = e.target.getAttribute('data-void');
+  if (i === null) return;
+  var it = db.rx[i];
+  if (!confirm('作廢 ' + roc(it.t) + ' 這筆簽名？紀錄會保留並標示作廢。')) return;
+  it.v = now(); if (!save()) delete it.v;
+  rxRender();
+};
+$('rxPurge').onclick = function () {
+  if (!confirm('確定刪除超過 1 年的 ' + rxOldN() + ' 筆簽收紀錄？刪除後無法復原。')) return;
+  var c = rxCut(), old = db.rx;
+  db.rx = db.rx.filter(function (it) { return it.t.substr(0, 10) >= c; });
+  if (!save()) db.rx = old;
+  rxRender();
+};
+
 // 經手人
 $('staffIn').onclick = pickStaff; $('staffOut').onclick = pickStaff;
 
@@ -354,7 +470,7 @@ $('btnAdj').onclick = function () {
 };
 $('bakTip').onclick = function () {
   for (var k = 0; k < tabs.length; k++) { tabs[k].className = ''; $(tabs[k].getAttribute('data-p')).className = 'page'; }
-  tabs[3].className = 'on'; $('pLog').className = 'page on';
+  tabs[4].className = 'on'; $('pLog').className = 'page on';
   render(); window.scrollTo(0, $('btnExp').getBoundingClientRect().top + window.pageYOffset - 120);
 };
 $('btnExp').onclick = function () {
@@ -366,6 +482,7 @@ $('btnImp').onclick = function () {
   var d; try { d = JSON.parse($('bak').value); } catch (e) {}
   if (!d || !d.items) { alert('備份文字不正確'); return; }
   if (!confirm('確定覆蓋現有資料？')) return;
+  if (!d.rx) d.rx = db.rx; // 舊版備份沒有處方紀錄，保留現有的
   db = d; fix(); save(); render(); alert('已還原');
 };
 if (!canStore) {
