@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>押金系統雲端備份設定</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:760px;padding:20px 16px 60px;font:18px/1.7 -apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:#f2f2f2;color:#222}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:21px;margin:0 0 8px;color:#2b6cb0}
+section{background:#fff;border-radius:10px;padding:18px;margin-top:16px}
+ol{margin:0;padding-left:26px}li{margin:4px 0}
+label{display:block;margin-top:12px;color:#555}
+input,textarea{width:100%;font-size:16px;padding:12px;border:1px solid #bbb;border-radius:8px}
+textarea{height:140px;font:12px/1.4 monospace}
+button{font-size:18px;padding:12px 20px;border:0;border-radius:8px;background:#2b6cb0;color:#fff;margin:12px 8px 0 0}
+#msg{margin-top:12px;font-weight:bold}.ok{color:#2f855a}.bad{color:#c53030}
+#qr{display:none;text-align:center;margin-top:12px}#qr svg{width:300px;max-width:100%;height:auto}
+.warn{background:#fefcbf;color:#744210;border-radius:8px;padding:10px 14px;margin-top:12px}
+</style>
+</head>
+<body>
+<h1>押金系統雲端備份設定</h1>
+<div>請用電腦操作，只要做一次。輸入的內容只留在這個畫面，不會存起來。</div>
+
+<section><h2>一、建立接收程式</h2>
+<ol>
+<li>登入要存備份的 Google 帳號，打開 <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com 新專案</a>。</li>
+<li>刪掉畫面上原本的程式，貼上下面這段，按存檔（磁碟圖示）。</li>
+</ol>
+<button id="copy">複製程式</button><span id="copied"></span>
+<textarea id="code" readonly>載入中…</textarea>
+</section>
+
+<section><h2>二、產生密碼</h2>
+<ol>
+<li>上方函式選 <b>setup</b>，按「<b>執行</b>」。</li>
+<li>跳出授權時選你的帳號。出現「Google 尚未驗證這個應用程式」是因為程式是你自己的，按「<b>進階</b>」→「<b>前往…</b>」→「<b>允許</b>」。</li>
+<li>下方執行紀錄會出現「<b>備份密碼</b>」，先複製起來。</li>
+</ol>
+</section>
+
+<section><h2>三、部署</h2>
+<ol>
+<li>右上角「<b>部署</b>」→「<b>新增部署作業</b>」→ 齒輪選「<b>網頁應用程式</b>」。</li>
+<li>執行身分選「<b>我</b>」，誰可以存取選「<b>所有人</b>」，按「部署」。</li>
+<li>複製「<b>網頁應用程式</b>」的網址（結尾是 /exec）。</li>
+</ol>
+<div class="warn">「所有人」只代表 iPad 不用登入就能連線。沒有備份密碼的人不能存也不能看，雲端硬碟的資料夾仍然只有你看得到。</div>
+</section>
+
+<section><h2>四、連接 iPad</h2>
+<label for="url">網頁應用程式網址</label><input id="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+<label for="key">備份密碼</label><input id="key" autocomplete="off">
+<button id="go">測試並產生 QR 碼</button>
+<div id="msg"></div>
+<div id="qr"><div id="pic"></div>
+<div>iPad 連上手機熱點，打開「<b>相機</b>」對準 QR 碼，點上方跳出的通知，用 Safari 打開後按「確定」。</div>
+<label for="link">掃不到時：把這串貼到 iPad 的「紀錄/設定」→「貼上設定碼」</label><input id="link" readonly>
+<div class="warn">這個 QR 碼等於鑰匙，掃到的人可以看到備份。請不要拍照或傳給別人，用完就關掉這個網頁。</div></div>
+</section>
+
+<script src="qrcode.js"></script>
+<script>
+function $(id) { return document.getElementById(id); }
+fetch('backup.gs').then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function (t) { $('code').value = t; }).catch(function () { $('code').value = '載入失敗，請重新整理'; });
+$('copy').onclick = function () { $('code').select(); $('copied').textContent = document.execCommand('copy') ? '已複製' : '請手動複製'; };
+function say(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
+$('go').onclick = function () {
+  $('qr').style.display = 'none';
+  var m = $('url').value.match(/^\s*https:\/\/script\.google\.com\/\S*\/s\/([\w-]{20,})\/exec\s*$/), k = $('key').value.trim();
+  if (!m) { say('網址不對，結尾要是 /exec（不是 /dev）', 'bad'); return; }
+  if (!/^[0-9a-f]{20}$/.test(k)) { say('備份密碼不對，應該是 20 個英文數字', 'bad'); return; }
+  say('測試中…');
+  var x = new XMLHttpRequest();
+  x.open('POST', 'https://script.google.com/macros/s/' + m[1] + '/exec'); x.timeout = 60000;
+  x.onload = function () {
+    var r; try { r = JSON.parse(x.responseText); } catch (e) {}
+    if (!r || !r.ok) { say(r && r.error || '回應不正確，請確認部署的是最新版本', 'bad'); return; }
+    var link = 'https://yijiapharmacy.github.io/deposit/#c=' + m[1] + '.' + k, q = qrcode(0, 'M');
+    q.addData(link); q.make();
+    $('pic').innerHTML = q.createSvgTag(6, 24); $('link').value = link; $('qr').style.display = 'block';
+    say('✔ 連線成功', 'ok');
+  };
+  x.onerror = x.ontimeout = function () { say('連不上。請確認「誰可以存取」選的是「所有人」', 'bad'); };
+  x.send(JSON.stringify({ k: k, a: 'ping' }));
+};
+</script>
+</body>
+</html>

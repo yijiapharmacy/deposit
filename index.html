@@ -53,12 +53,13 @@ th{background:#edf2f7;font-size:16px;color:#555}
 .row svg{display:block;height:80px;max-width:75%}
 .row.void svg{opacity:.35}
 .row.void .nm{text-decoration:line-through;color:#999}
+#busy{display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:30;color:#fff;text-align:center;font-size:26px;padding-top:35%}
 #bakTip{display:none;background:#fefcbf;color:#744210;padding:12px 16px;font-size:18px;border-bottom:1px solid #ecc94b}
 #ver{position:fixed;right:6px;bottom:4px;font-size:11px;color:#999;opacity:.6;pointer-events:none}
 </style>
 </head>
 <body>
-<div id="ver">v9</div>
+<div id="ver">v10</div>
 <div id="top">金庫：<b id="vault">0</b> 元<span class="r" id="cnt"></span></div>
 <div id="bakTip"></div>
 <div id="tabs"><div data-p="pIn" class="on">收押金</div><div data-p="pOut">退押金</div><div data-p="pRx">處方帶走</div><div data-p="pSum">統計</div><div data-p="pLog">紀錄/設定</div></div>
@@ -125,8 +126,22 @@ th{background:#edf2f7;font-size:16px;color:#555}
   <label>已退款紀錄（最新在上）</label>
   <input id="q2" placeholder="搜尋姓名、病歷號或單號" autocomplete="off">
   <div id="done"></div>
+  <div class="row" id="cloudRow">
+    <div><b>雲端備份</b>（要先連上網路，例如手機熱點）</div>
+    <div class="small" id="cloudInfo" style="margin-top:4px"></div>
+    <div id="cloudOn">
+      <div class="btn g" id="btnCloud">備份到雲端</div>
+      <div class="btn x" id="btnList">從雲端還原</div>
+      <div id="cloudList"></div>
+    </div>
+    <div class="btn x" id="btnCode">貼上設定碼</div>
+    <div id="codeBox" style="display:none">
+      <input id="inCode" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="貼上設定碼">
+      <div class="btn" id="btnCodeOk">儲存設定碼</div>
+    </div>
+  </div>
   <div class="row">
-    <div>備份：把下面文字全選複製，貼到「備忘錄」保存。還原時貼回去按「還原」。</div>
+    <div>文字備份（備用）：把下面文字全選複製，貼到「備忘錄」保存。還原時貼回去按「還原」。</div>
     <div class="btn x" id="btnExp">產生備份文字</div>
     <textarea id="bak"></textarea>
     <div class="btn red" id="btnImp">用上面文字還原（會覆蓋現有資料）</div>
@@ -134,6 +149,7 @@ th{background:#edf2f7;font-size:16px;color:#555}
   </div>
 </div>
 
+<div id="busy"></div>
 <div id="mask"><div id="sheet">
   <div id="sInfo" style="font-size:22px"></div>
   <div class="small">請病人在框內簽名</div>
@@ -286,6 +302,7 @@ for (var t = 0; t < tabs.length; t++) tabs[t].onclick = function () {
   for (var k = 0; k < tabs.length; k++) { tabs[k].className = ''; $(tabs[k].getAttribute('data-p')).className = 'page'; }
   this.className = 'on'; $(this.getAttribute('data-p')).className = 'page on';
   if (this.getAttribute('data-p') === 'pRx') rxOpen();
+  if (this.getAttribute('data-p') === 'pLog') cloudRender();
   render();
 };
 
@@ -471,20 +488,123 @@ $('btnAdj').onclick = function () {
 $('bakTip').onclick = function () {
   for (var k = 0; k < tabs.length; k++) { tabs[k].className = ''; $(tabs[k].getAttribute('data-p')).className = 'page'; }
   tabs[4].className = 'on'; $('pLog').className = 'page on';
-  render(); window.scrollTo(0, $('btnExp').getBoundingClientRect().top + window.pageYOffset - 120);
+  cloudRender(); render(); window.scrollTo(0, $(cloud ? 'cloudRow' : 'btnExp').getBoundingClientRect().top + window.pageYOffset - 120);
 };
 $('btnExp').onclick = function () {
-  db.lastBak = new Date().getTime(); save(); renderBakTip();
+  if (!cloud) { db.lastBak = new Date().getTime(); save(); renderBakTip(); } // 有雲端備份時，以雲端成功為準
   $('bak').value = JSON.stringify(db);
   $('usage').innerHTML = '目前資料約 ' + Math.round($('bak').value.length / 1024) + ' KB（上限約 2500 KB）';
 };
-$('btnImp').onclick = function () {
-  var d; try { d = JSON.parse($('bak').value); } catch (e) {}
-  if (!d || !d.items) { alert('備份文字不正確'); return; }
-  if (!confirm('確定覆蓋現有資料？')) return;
+function parseBak(t) { var d; try { d = JSON.parse(t); } catch (e) {} return d && d.items ? d : null; }
+function useBak(d) {
+  var old = db;
   if (!d.rx) d.rx = db.rx; // 舊版備份沒有處方紀錄，保留現有的
-  db = d; fix(); save(); render(); alert('已還原');
+  db = d; fix();
+  if (!save()) { db = old; return false; }
+  render(); cloudRender(); return true;
+}
+$('btnImp').onclick = function () {
+  var d = parseBak($('bak').value);
+  if (!d) { alert('備份文字不正確'); return; }
+  if (!confirm('確定覆蓋現有資料？')) return;
+  if (useBak(d)) alert('已還原');
 };
+
+// 雲端備份：設定另外存，不會混進備份資料
+var CKEY = 'depositCloud_v1', cloud = null, cloudFiles = [];
+try { cloud = JSON.parse(localStorage.getItem(CKEY)); } catch (e) {}
+function ckSum(s) {
+  var a = 1, b = 0, i;
+  for (i = 0; i < s.length; i++) { a = (a + s.charCodeAt(i)) % 65521; b = (b + a) % 65521; }
+  return b * 65536 + a;
+}
+function busy(t) { $('busy').innerHTML = t; $('busy').style.display = t ? 'block' : 'none'; }
+function cloudRender() {
+  $('cloudOn').style.display = cloud ? 'block' : 'none';
+  $('btnCode').innerHTML = cloud ? '更換設定碼' : '貼上設定碼';
+  $('cloudList').innerHTML = '';
+  var d = cloud && cloud.last ? new Date(cloud.last) : null, n = 0;
+  try { n = (localStorage.getItem(KEY) || '').length; } catch (e) {}
+  $('cloudInfo').innerHTML = (cloud ? '上次雲端備份：' + (d ? (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) : '還沒有') : '還沒設定，請用相機掃描設定 QR 碼') +
+    '<br>目前資料約 ' + Math.round(n / 1024) + ' KB（上限約 2500 KB）';
+}
+function setCode(t) {
+  var m = String(t).match(/(?:^|#c=)([\w-]{20,})\.([0-9a-f]{20})\s*$/);
+  if (!m) { alert('設定碼不正確'); return false; }
+  if (!confirm('要把這台的備份傳到這個 Google 雲端嗎？\n\n不是藥局負責人給的設定碼，請按「取消」。')) return false;
+  var c = { id: m[1], k: m[2] };
+  try { localStorage.setItem(CKEY, JSON.stringify(c)); } catch (e) { alert('設定無法儲存'); return false; }
+  cloud = c; cloudRender();
+  alert('設定完成！請到「紀錄/設定」按「備份到雲端」。');
+  return true;
+}
+// 不要加上傳進度監聽或自訂標頭：會觸發預檢請求，Google 不接受
+function call(q, data, done) {
+  var x = new XMLHttpRequest(), over = false;
+  function fail(m) { if (over) return; over = true; busy(''); alert(m); }
+  q.k = cloud.k;
+  x.open('POST', 'https://script.google.com/macros/s/' + cloud.id + '/exec');
+  x.timeout = 180000;
+  x.onload = function () {
+    if (over) return;
+    var r; try { r = JSON.parse(x.responseText); } catch (e) {}
+    if (!r || !r.ok) { fail('沒有成功：' + (r && r.error || '雲端回應不正確，請稍後再試')); return; }
+    over = true; done(r);
+  };
+  x.onerror = function () { fail('沒有成功：連不上網路。請確認已連上手機熱點，再試一次。'); };
+  x.ontimeout = function () { fail('沒有成功：等太久了，請確認網路後再試一次。'); };
+  x.send(JSON.stringify(q) + (data ? '\n' + data : ''));
+}
+function upload(msg, done) {
+  busy(msg);
+  setTimeout(function () { // 先讓畫面顯示出來
+    var s = JSON.stringify(db), n = ckSum(s);
+    call({ a: 'save', len: s.length, sum: n, items: db.items.length, rx: db.rx.length }, s, function (r) {
+      if (r.len !== s.length || r.sum !== n) { busy(''); alert('沒有成功：雲端檔案不完整，請再試一次。'); return; }
+      cloud.last = db.lastBak = new Date().getTime();
+      try { localStorage.setItem(CKEY, JSON.stringify(cloud)); } catch (e) {}
+      save(); renderBakTip(); cloudRender(); done(r);
+    });
+  }, 50);
+}
+$('btnCloud').onclick = function () {
+  upload('備份中…<br>請不要關掉畫面', function () { busy(''); alert('✔ 備份完成\n押金 ' + db.items.length + ' 筆、處方簽收 ' + db.rx.length + ' 筆'); });
+};
+$('btnList').onclick = function () {
+  busy('讀取備份清單…');
+  call({ a: 'list' }, '', function (r) {
+    busy(''); cloudFiles = r.files;
+    var h = '', i;
+    for (i = 0; i < cloudFiles.length; i++)
+      h += '<div class="row" style="background:#edf2f7"><span class="act" data-f="' + i + '">還原</span>' + esc(cloudFiles[i].name.replace(/^押金備份_|\.json$/g, '').replace(/_(\d\d)(\d\d)\d\d_/, ' $1:$2　').replace(/_/g, '、')) + '</div>';
+    $('cloudList').innerHTML = h || '<div class="row small">雲端還沒有備份</div>';
+  });
+};
+$('cloudList').onclick = function (e) {
+  var i = e.target.getAttribute('data-f'), had = db.items.length || db.rx.length || db.adj.length;
+  if (i === null) return;
+  if (!confirm('確定還原這份備份？\n這台現有的資料會被覆蓋' + (had ? '（會先自動備份一份到雲端）。' : '。'))) return;
+  function get() {
+    busy('還原中…<br>請不要關掉畫面');
+    call({ a: 'get', id: cloudFiles[i].id }, '', function (r) {
+      var d = r.data && r.data.length === r.len && ckSum(r.data) === r.sum ? parseBak(r.data) : null;
+      busy('');
+      if (!d) { alert('沒有還原：備份檔不完整，現有資料沒有變動。'); return; }
+      if (useBak(d)) alert('✔ 已還原\n押金 ' + db.items.length + ' 筆、處方簽收 ' + db.rx.length + ' 筆');
+    });
+  }
+  if (had) upload('先備份現有資料…<br>請不要關掉畫面', get); else get();
+};
+$('btnCode').onclick = function () { $('codeBox').style.display = $('codeBox').style.display === 'none' ? 'block' : 'none'; };
+$('btnCodeOk').onclick = function () { if (setCode($('inCode').value)) { $('inCode').value = ''; $('codeBox').style.display = 'none'; } };
+function readHash() {
+  var h = location.hash;
+  if (h.indexOf('#c=') !== 0) return;
+  history.replaceState(null, '', location.pathname); // 設定碼不留在網址列
+  setCode(h);
+}
+window.addEventListener('hashchange', readHash);
+cloudRender(); setTimeout(readHash, 300);
 if (!canStore) {
   var w = document.createElement('div');
   w.style.cssText = 'background:#c53030;color:#fff;padding:10px 16px;font-size:16px';
